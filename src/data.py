@@ -5,51 +5,120 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
-NAMES = {"RUS": "Россия", "ITA": "Италия", "DEU": "Германия", "FRA": "Франция"}
-END = pd.Timestamp("2020-12-01")
-FUTURE = pd.date_range(END + pd.Timedelta(days=1), "2020-12-14")
-SEED = 28122026  # генератор случайных чисел, не параметр seed в модели
+type FloatArray = NDArray[np.float64]
+type IntArray = NDArray[np.int64]
+type BoolArray = NDArray[np.bool_]
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / "data"
+COUNTRY_NAMES = {"RUS": "Россия", "ITA": "Италия", "DEU": "Германия", "FRA": "Франция"}
+TRAIN_START = pd.Timestamp("2020-01-01")
+TRAIN_END = pd.Timestamp("2020-12-01")
+FORECAST_END = pd.Timestamp("2020-12-14")
+FORECAST_DATES = pd.date_range(TRAIN_END + pd.Timedelta(days=1), FORECAST_END)
+RANDOM_SEED = 28122026
+
+CASE_THRESHOLD = 100
+TEST_SMOOTHING_DAYS = 7
+MIN_EXPOSURE_FRACTION = 0.1
+MAX_EXPOSURE = 1e9
 
 
 @dataclass
-class Series:
+class TrainingSeries:
+    """Дневной обучающий ряд после отсечения начального периода.
+
+    Attributes
+    ----------
+    dates : pandas.DatetimeIndex
+        Непрерывный календарь от первого превышения порога до отсечки.
+    cases : ndarray of int, shape (n_days,)
+        Регистрации по датам, включая отрицательные ревизии.
+    exposure : ndarray of float, shape (n_days,)
+        Сглаженный и ограниченный объём тестирования в сутки.
+    """
+
     dates: pd.DatetimeIndex
-    cases: np.ndarray
-    exposure: np.ndarray
+    cases: IntArray
+    exposure: FloatArray
 
     @property
-    def valid(self):
-        # Отрицательная ревизия не имеет вероятности в модели счётных данных.
-        # Сохраняем дату для динамики и просто пропускаем слагаемое правдоподобия.
+    def valid_case_mask(self) -> BoolArray:
+        """Вернуть маску неотрицательных счётчиков для правдоподобия."""
         return self.cases >= 0
 
 
-def training(code, path=DATA / "train.csv"):
+def load_training_series(
+    country_code: str, path: str | Path = DATA_DIR / "train.csv"
+) -> TrainingSeries:
+    """Подготовить дневные регистрации и экспозицию одной страны.
+
+    Parameters
+    ----------
+    country_code : str
+        Трёхбуквенный код страны.
+    path : str or pathlib.Path, optional
+        CSV с обучающим календарём, регистрациями и накопленным тестированием.
+
+    Returns
+    -------
+    TrainingSeries
+        Три ряда с общей осью дат. Отрицательные ревизии остаются в календаре.
+    """
     frame = pd.read_csv(path, parse_dates=["date"])
-    df = frame[frame.code == code].set_index("date").sort_index()
-    if not df.index.equals(pd.date_range("2020-01-01", END)) or df.cases.isna().any():
-        raise ValueError(f"{code}: нарушены границы или полнота обучающего ряда")
-    # Отсекаем только начальный фрагмент. Повторные спады, в т. ч. нули, остаются.
-    start = df.index[df.cases > 100][0]
-    df = df.loc[start:]
-    # Между известными накопленными числами распределяем прирост равномерно.
-    # Вне их диапазона продолжаем ближайший доступный суточный темп.
-    daily = df.total.interpolate(limit_area="inside").diff().bfill().ffill()
-    if daily.isna().any() or (daily < 0).any():
+    country_rows = frame[frame.code == country_code].set_index("date").sort_index()
+    calendar = pd.date_range(TRAIN_START, TRAIN_END)
+    if not country_rows.index.equals(calendar) or country_rows.cases.isna().any():
+        raise ValueError(
+            f"{country_code}: нарушены границы или полнота обучающего ряда"
+        )
+
+    # Отсекаем начальный фрагмент. Повторные спады остаются в ряду.
+    first_date = country_rows.index[country_rows.cases > CASE_THRESHOLD][0]
+    country_rows = country_rows.loc[first_date:]
+    # Интерполируем накопленный объём и продолжаем ближайший темп на краях.
+    daily_tests = (
+        country_rows.total.interpolate(limit_area="inside").diff().bfill().ffill()
+    )
+    if daily_tests.isna().any() or (daily_tests < 0).any():
         raise ValueError("Недостаточно сводок о тестах или отрицательная разность")
-    # Среднее за последние 7 дней уменьшает влияние несовпадения дат сводок.
-    volume = daily.rolling(7, min_periods=1).mean().to_numpy()
-    exposure = np.clip(volume, 0.1 * volume.max(), 1e9)
-    return Series(df.index, df.cases.to_numpy(dtype=int), exposure)
+
+    smoothed_tests = (
+        daily_tests.rolling(TEST_SMOOTHING_DAYS, min_periods=1).mean().to_numpy()
+    )
+    exposure = np.clip(
+        smoothed_tests, MIN_EXPOSURE_FRACTION * smoothed_tests.max(), MAX_EXPOSURE
+    )
+    return TrainingSeries(
+        country_rows.index, country_rows.cases.to_numpy(dtype=int), exposure
+    )
 
 
-def facts(code, path=DATA / "test.csv"):
-    """Прочитать отложенные регистрации одной страны для оценки прогноза."""
+def load_held_out_cases(
+    country_code: str, path: str | Path = DATA_DIR / "test.csv"
+) -> IntArray:
+    """Прочитать отложенные регистрации одной страны.
+
+    Parameters
+    ----------
+    country_code : str
+        Трёхбуквенный код страны.
+    path : str or pathlib.Path, optional
+        CSV с фактическими регистрациями на отложенных датах.
+
+    Returns
+    -------
+    ndarray of int, shape (n_forecast_days,)
+        Числа регистраций в порядке дат прогноза.
+    """
     frame = pd.read_csv(path, parse_dates=["date"])
-    cases = frame[frame.code == code].set_index("date").cases.sort_index()
-    if not cases.index.equals(FUTURE) or cases.isna().any() or (cases < 0).any():
+    cases = frame[frame.code == country_code].set_index("date").cases.sort_index()
+    if (
+        not cases.index.equals(FORECAST_DATES)
+        or cases.isna().any()
+        or (cases < 0).any()
+    ):
         raise ValueError("Ошибка дат или значений отложенной выборки")
     return cases.to_numpy()
