@@ -1,18 +1,16 @@
-"""Общие соглашения. Здесь намеренно нет чтения тестовых наблюдений."""
-from pathlib import Path
+"""Локальные ряды регистраций и подготовка экспозиции."""
+
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import lognorm
 
-ROOT = Path(__file__).resolve().parent
-DATA, RESULTS = ROOT / "data", ROOT / "results"
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
 NAMES = {"RUS": "Россия", "ITA": "Италия", "DEU": "Германия", "FRA": "Франция"}
 END = pd.Timestamp("2020-12-01")
 FUTURE = pd.date_range(END + pd.Timedelta(days=1), "2020-12-14")
-PAD = 10            # ненаблюдаемая история до первой регистрации выше порога
-STEP = 0.035        # стандартное отклонение суточного изменения log R
 SEED = 28122026     # генератор случайных чисел, не параметр seed в модели
 
 
@@ -48,11 +46,10 @@ def training(code, path=DATA / "train.csv"):
     return Series(df.index, df.cases.to_numpy(dtype=int), exposure)
 
 
-def kernels():
-    # Как в _get_generation_time_interval: задаются среднее и σ в днях,
-    # а lognorm ожидает параметры нормального распределения логарифма.
-    variance_log = np.log1p((2.9 / 4.7) ** 2)
-    dist = lognorm(s=np.sqrt(variance_log), scale=4.7 * np.exp(-variance_log / 2))
-    g = np.diff(dist.cdf(np.arange(20)))  # (0,1], …, (18,19], позиция 0 = лаг 1
-    delay = np.loadtxt(DATA / "p_delay.csv", skiprows=1)  # позиция 0 = лаг 0
-    return g / g.sum(), delay
+def facts(code, path=DATA / "test.csv"):
+    """Прочитать отложенные регистрации одной страны для оценки прогноза."""
+    frame = pd.read_csv(path, parse_dates=["date"])
+    cases = frame[frame.code == code].set_index("date").cases.sort_index()
+    if not cases.index.equals(FUTURE) or cases.isna().any() or (cases < 0).any():
+        raise ValueError("Ошибка дат или значений отложенной выборки")
+    return cases.to_numpy()
