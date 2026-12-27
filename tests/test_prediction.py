@@ -2,9 +2,9 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from test_model import notebook_code
 
 from src.data import FUTURE, SEED, training
-from test_model import notebook_code
 
 
 class TestPrediction(unittest.TestCase):
@@ -27,7 +27,9 @@ class TestPrediction(unittest.TestCase):
             "seed": np.full((4, 3), 0.02),
             "alpha": np.full((4, 3), 6.0),
         }
-        with patch("pandas.read_csv", side_effect=AssertionError("Прогноз прочитал CSV")):
+        with patch(
+            "pandas.read_csv", side_effect=AssertionError("Прогноз прочитал CSV")
+        ):
             first = code["simulate"](data, fit, np.random.default_rng(SEED))
             replay = code["simulate"](data, fit, np.random.default_rng(SEED))
         expected_shape = (12, len(data.dates) + len(FUTURE))
@@ -36,4 +38,4 @@ class TestPrediction(unittest.TestCase):
             self.assertTrue(np.isfinite(first[field]).all())
             np.testing.assert_array_equal(first[field], replay[field])
         self.assertTrue((first["cases"] >= 0).all())
-        np.testing.assert_array_equal(first["r"][:, :len(data.dates)], 1.0)
+        np.testing.assert_array_equal(first["r"][:, : len(data.dates)], 1.0)

@@ -20,7 +20,11 @@ class TestData(unittest.TestCase):
         for country, expected in starts.items():
             with self.subTest(country=country):
                 data = training(country)
-                actual = (data.dates[0].strftime("%m-%d"), data.cases[0], len(data.dates))
+                actual = (
+                    data.dates[0].strftime("%m-%d"),
+                    data.cases[0],
+                    len(data.dates),
+                )
                 self.assertEqual(actual, expected)
                 self.assertEqual(data.dates[-1], END)
                 self.assertTrue(np.all(data.exposure > 0))
@@ -47,7 +51,10 @@ class TestData(unittest.TestCase):
                 training("RUS", path)
 
     def test_posterior_cache(self):
-        fits = {country: {"alpha": np.full((4, 2), index)} for index, country in enumerate(NAMES)}
+        fits = {
+            country: {"alpha": np.full((4, 2), index)}
+            for index, country in enumerate(NAMES)
+        }
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "posterior" / "fit.npz"
             with self.assertRaisesRegex(FileNotFoundError, "USE_CACHE = False"):
@@ -55,11 +62,14 @@ class TestData(unittest.TestCase):
             save_posterior(path, fits)
             loaded = load_posterior(path, NAMES)
             for country in NAMES:
-                np.testing.assert_array_equal(loaded[country]["alpha"], fits[country]["alpha"])
+                np.testing.assert_array_equal(
+                    loaded[country]["alpha"], fits[country]["alpha"]
+                )
 
             fits["RUS"]["alpha"] += 3
             save_posterior(path, fits)
             np.testing.assert_array_equal(
-                load_posterior(path, NAMES)["RUS"]["alpha"], fits["RUS"]["alpha"],
+                load_posterior(path, NAMES)["RUS"]["alpha"],
+                fits["RUS"]["alpha"],
             )
             self.assertEqual(list(path.parent.iterdir()), [path])

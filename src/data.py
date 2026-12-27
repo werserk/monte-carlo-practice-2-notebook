@@ -11,7 +11,7 @@ DATA = ROOT / "data"
 NAMES = {"RUS": "Россия", "ITA": "Италия", "DEU": "Германия", "FRA": "Франция"}
 END = pd.Timestamp("2020-12-01")
 FUTURE = pd.date_range(END + pd.Timedelta(days=1), "2020-12-14")
-SEED = 28122026     # генератор случайных чисел, не параметр seed в модели
+SEED = 28122026  # генератор случайных чисел, не параметр seed в модели
 
 
 @dataclass
