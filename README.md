@@ -1,6 +1,6 @@
 # Практика № 2. rt-live и прогноз регистраций
 
-[Условие](practice-2-assignment.pdf) · [Разбор шести заданий](practice-2-answers.pdf) · [Ноутбук с результатами](practice-2-end2end.ipynb) · [Офлайн-показ в PDF](demo/Demo.pdf)
+[Условие](practice-2-assignment.pdf) · [Краткий отчёт по шести заданиям](practice-2-answers.pdf) · [Ноутбук с результатами](practice-2-end2end.ipynb) · [Офлайн-показ в PDF](demo/Demo.pdf)
 
 Ретроспективный разбор четырёх агрегированных дневных рядов COVID-19 за 2020 год. Для России, Италии, Германии и Франции модель оценивает динамику R(t) до 1 декабря и предсказывает регистрации и R(t) на 2–14 декабря.
 
@@ -48,5 +48,4 @@ python -m unittest -v
 
 - Случаи по дате регистрации — [дневной архив ECDC по 14 декабря 2020](https://opendata.ecdc.europa.eu/covid19/casedistribution/csv/). Объёмы тестирования — [исторический срез Our World in Data](https://github.com/owid/covid-19-data/blob/c58678078f563d73f177e53630f67bb36dcaa38e/public/data/testing/covid-testing-all-observations.csv) и [описание рядов](https://ourworldindata.org/coronavirus-testing). Для Франции экспозиция основана на числе обследованных людей, для остальных стран — на числе тестов.
 - Модель K. Systrom, T. Vladeck и T. Wiecki из [rt-live, ветка setuppy](https://github.com/twiecki/covid-model/tree/525cfe804a0f03186bd52a456102997dcc0f8486/covid/models) перенесена на PyMC и PyTensor. Агрегированные веса [p_delay.csv](https://github.com/twiecki/covid-model/blob/525cfe804a0f03186bd52a456102997dcc0f8486/data/p_delay.csv) приведены с [уведомлением](reproduce/data/NOTICE-rtlive.txt) и [лицензией Apache 2.0](reproduce/data/Apache-2.0.txt).
-- «Фундамент» курса, §§ 7.1, 9.1, 10.1, 12.1, 13.1. Слайды Неверова, лекция 2 (слайды 4, 39–42), лекция 3 v2 (слайды 5–6), лекция 5 v2 (слайды 14–17). В EpiForecast на слайдах используется множитель текущего дня Rₜ и недельный эффект регистрации. В rt-live Rⱼ относится к прошлой когорте, а наблюдения моделируются отрицательным биномиальным законом с экспозицией.
 - В `practice-2-assignment.pdf` сохранены страницы исходного `task.pdf` с удалёнными служебными метаданными. `demo/Demo.pdf` совпадает с демонстрацией исходной поставки.
