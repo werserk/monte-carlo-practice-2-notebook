@@ -107,6 +107,6 @@ def plot_registration_panel(
         label="Факт",
         zorder=3,
     )
-    ax.axvline(TRAIN_END, color="0.4", linewidth=0.8, linestyle="--")
+    ax.axvline(mdates.date2num(TRAIN_END), color="0.4", linewidth=0.8, linestyle="--")
     ax.xaxis.set_major_formatter(mdates.DateFormatter(date_format))
     ax.set(title=title, ylabel="Тысяч случаев")

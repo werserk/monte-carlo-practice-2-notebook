@@ -9,6 +9,8 @@ import numpy as np
 
 from src.data import BoolArray, FloatArray, IntArray
 
+type PosteriorValue = BoolArray | FloatArray | IntArray | int
+
 
 class PosteriorParameters(TypedDict):
     """Совместные выборки параметров по цепям и итерациям.
@@ -93,13 +95,13 @@ def save_posterior(path: Path, fits: Mapping[str, PosteriorFit]) -> None:
     arrays = {
         f"{country}_{name}": array
         for country, fit in fits.items()
-        for name, array in fit.items()
+        for name, array in cast(Mapping[str, PosteriorValue], fit).items()
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
         temporary_path = Path(temporary.name)
         try:
-            np.savez_compressed(temporary, **arrays)
+            np.savez_compressed(temporary, allow_pickle=False, **arrays)
             temporary.close()
             temporary_path.replace(path)
         finally:
