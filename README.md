@@ -9,7 +9,10 @@
 │   ├── __init__.py
 │   ├── data.py
 │   ├── cache.py
-│   └── visualization.py
+│   ├── visualization.py  # Графики
+│   ├── tables.py         # Таблицы отчёта
+│   ├── evaluation.py     # Сводки ошибок
+│   └── export.py         # Запись CSV и NPZ
 ├── data/
 │   ├── train.csv
 │   ├── test.csv
@@ -23,7 +26,8 @@
 ├── tests/
 │   ├── test_data.py
 │   ├── test_model.py
-│   └── test_prediction.py
+│   ├── test_prediction.py
+│   └── test_evaluation.py
 ├── .gitignore
 ├── .python-version
 ├── pyproject.toml

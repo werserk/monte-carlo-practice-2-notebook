@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -25,6 +25,18 @@ CASE_THRESHOLD = 100
 TEST_SMOOTHING_DAYS = 7
 MIN_EXPOSURE_FRACTION = 0.1
 MAX_EXPOSURE = 1e9
+
+
+class PredictiveTrajectories(TypedDict):
+    """Предсказанные массивы с осями (траектория, календарный день).
+
+    r хранит репродуктивное число, mu — ожидаемые регистрации,
+    а cases — разыгранные регистрации в случаях за сутки.
+    """
+
+    r: FloatArray
+    mu: FloatArray
+    cases: IntArray
 
 
 @dataclass
@@ -124,3 +136,14 @@ def load_held_out_cases(
     ):
         raise ValueError("Ошибка дат или значений отложенной выборки")
     return cases.to_numpy()
+
+
+def load_reporting_delay() -> FloatArray:
+    """Прочитать веса задержки регистрации, начиная с нулевого лага.
+
+    Returns
+    -------
+    ndarray of float
+        Вероятности задержки по дням из исходного файла rt-live.
+    """
+    return np.loadtxt(DATA_DIR / "p_delay.csv", skiprows=1)

@@ -29,6 +29,9 @@ def notebook_code() -> dict[str, Any]:
         "pymc-model",
         "inference-code",
         "predict-code",
+        "simulate-code",
+        "mass-code",
+        "fit-country",
     }
     namespace = {}
     for cell in cells:

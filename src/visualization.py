@@ -2,13 +2,18 @@
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+import pandas as pd
 from IPython.display import display
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib_inline.backend_inline import set_matplotlib_formats
 from pandas import DataFrame, Timestamp
 
-from src.data import TRAIN_END, IntArray
+from src.data import COUNTRY_NAMES, TRAIN_END, IntArray
+
+DATE_FORMAT = "%d.%m"
+ZOOM_TRAIN_DAYS = 28
+PLOT_TRAJECTORIES = 5
 
 TRAIN_COLOR = "#16847a"
 FORECAST_COLOR = "#bd5a21"
@@ -110,3 +115,99 @@ def plot_registration_panel(
     ax.axvline(mdates.date2num(TRAIN_END), color="0.4", linewidth=0.8, linestyle="--")
     ax.xaxis.set_major_formatter(mdates.DateFormatter(date_format))
     ax.set(title=title, ylabel="Тысяч случаев")
+
+
+def plot_reproduction_numbers(history: DataFrame) -> None:
+    """Показать медиану и центральный интервал R по четырём странам.
+
+    Parameters
+    ----------
+    history : pandas.DataFrame
+        Даты и квантили r05, r50, r95 по странам.
+    """
+    fig, axes = plt.subplots(2, 2, figsize=(8.1, 5.4), layout="constrained")
+    for ax, (country, title) in zip(axes.flat, COUNTRY_NAMES.items()):
+        part = history[history.code == country]
+        ax.fill_between(part.date, part.r05, part.r95, color=TRAIN_COLOR, alpha=0.18)
+        ax.plot(part.date, part.r50, color=TRAIN_COLOR)
+        ax.axhline(1, color="0.4", linestyle="--", linewidth=0.8)
+        ax.set(title=title, ylabel="R(t)")
+        ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+        ax.xaxis.set_major_formatter(mdates.DateFormatter(DATE_FORMAT))
+    display_figure(
+        fig, "Медианы и центральные 90% R(t) до 1 декабря по четырём странам."
+    )
+
+
+def plot_case_forecast(country: str, summary: DataFrame, cases: IntArray) -> None:
+    """Сопоставить весь ряд и участок у границы обучения.
+
+    Parameters
+    ----------
+    country : str
+        Код страны.
+    summary : pandas.DataFrame
+        Календарь, факты, горизонт и квантили регистраций.
+    cases : ndarray of int
+        Совместные траектории регистраций за обучение и прогноз.
+    """
+    title = COUNTRY_NAMES[country]
+    observed = summary["actual"].to_numpy(dtype=int)
+    trajectories = cases[:PLOT_TRAJECTORIES]
+    fig, axes = plt.subplots(2, 1, figsize=(7.7, 5.0), layout="constrained")
+    start_date = summary["date"].iloc[0]
+    assert isinstance(start_date, pd.Timestamp)
+    plot_registration_panel(
+        axes[0],
+        summary,
+        observed,
+        trajectories,
+        start_date,
+        title,
+        DATE_FORMAT,
+    )
+    axes[0].legend(loc="upper left", fontsize=8)
+    zoom_start = TRAIN_END - pd.Timedelta(days=ZOOM_TRAIN_DAYS)
+    assert isinstance(zoom_start, pd.Timestamp)
+    plot_registration_panel(
+        axes[1],
+        summary,
+        observed,
+        trajectories,
+        zoom_start,
+        "Участок вокруг 1 декабря",
+        DATE_FORMAT,
+    )
+    display_figure(
+        fig,
+        f"{title}. Реплики обучения, декабрьский прогноз и факты. "
+        "Внизу увеличен участок вокруг 1 декабря.",
+    )
+
+
+def plot_forecast_accuracy(by_horizon: DataFrame) -> None:
+    """Сравнить ошибки двух прогнозов для каждого дня горизонта.
+
+    Parameters
+    ----------
+    by_horizon : pandas.DataFrame
+        MAE модели и повтора недели с индексом по дням прогноза.
+    """
+    fig, ax = plt.subplots(figsize=(7.5, 3.3), layout="constrained")
+    ax.plot(
+        by_horizon.index,
+        by_horizon["mae"],
+        color=FORECAST_COLOR,
+        marker="o",
+        label="rt-live",
+    )
+    ax.plot(
+        by_horizon.index,
+        by_horizon["weekly_mae"],
+        color=TRAIN_COLOR,
+        marker=".",
+        label="Повтор недели",
+    )
+    ax.set(xlabel="День прогноза", ylabel="MAE, случаев", xticks=by_horizon.index)
+    ax.legend()
+    display_figure(fig, "MAE по 13 дням прогноза для rt-live и повтора недели.")

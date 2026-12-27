@@ -3,7 +3,10 @@
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, cast
+
+if TYPE_CHECKING:
+    from xarray import DataTree
 
 import numpy as np
 
@@ -106,3 +109,36 @@ def save_posterior(path: Path, fits: Mapping[str, PosteriorFit]) -> None:
             temporary_path.replace(path)
         finally:
             temporary_path.unlink(missing_ok=True)
+
+
+def posterior_from_trace(
+    trace: "DataTree", tune: int, random_seed: int
+) -> PosteriorFit:
+    """Извлечь параметры и диагностики PyMC с раздельными осями цепей и итераций.
+
+    Parameters
+    ----------
+    trace : xarray.DataTree
+        Результат pm.sample.
+    tune : int
+        Число итераций разогрева одной цепи.
+    random_seed : int
+        Начальное состояние генератора при обучении.
+
+    Returns
+    -------
+    PosteriorFit
+        Выборки и параметры запуска в формате локального кеша.
+    """
+    return {
+        "log_r": trace.posterior["log_r"].values,
+        "seed": trace.posterior["seed"].values,
+        "alpha": trace.posterior["alpha"].values,
+        "diverging": trace.sample_stats["diverging"].values,
+        "tree_depth": trace.sample_stats["tree_depth"].values,
+        "energy": trace.sample_stats["energy"].values,
+        "acceptance_rate": trace.sample_stats["acceptance_rate"].values,
+        "n_steps": trace.sample_stats["n_steps"].values,
+        "tune": tune,
+        "rng_seed": random_seed,
+    }
