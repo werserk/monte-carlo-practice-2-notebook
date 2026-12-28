@@ -2,6 +2,7 @@
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from IPython.display import display
 from matplotlib.axes import Axes
@@ -9,7 +10,7 @@ from matplotlib.figure import Figure
 from matplotlib_inline.backend_inline import set_matplotlib_formats
 from pandas import DataFrame, Timestamp
 
-from src.data import COUNTRY_NAMES, TRAIN_END, IntArray
+from src.data import COUNTRY_NAMES, RANDOM_SEED, TRAIN_END, IntArray
 
 DATE_FORMAT = "%d.%m"
 ZOOM_TRAIN_DAYS = 28
@@ -64,7 +65,7 @@ def plot_registration_panel(
     ax : matplotlib.axes.Axes
         Ось, на которую добавляются линии и точки.
     summary : pandas.DataFrame
-        Даты, горизонт и квантили y05, y50, y95 в случаях за сутки.
+        Даты и квантили y05, y50, y95 в случаях за сутки.
     observed : ndarray of int, shape (n_days,)
         Фактические регистрации на тех же датах.
     trajectories : ndarray of int, shape (n_paths, n_days)
@@ -76,25 +77,26 @@ def plot_registration_panel(
     date_format : str
         Шаблон strftime для подписей дат.
     """
-    for is_future, color, label in (
-        (False, TRAIN_COLOR, "Реплики обучения"),
-        (True, FORECAST_COLOR, "Прогноз"),
+    # Последняя дата обучения соединяет линии и заливки на границе прогноза.
+    for period, color, label in (
+        (summary.date <= TRAIN_END, TRAIN_COLOR, "Обучение"),
+        (summary.date >= TRAIN_END, FORECAST_COLOR, "Прогноз"),
     ):
-        selection = ((summary.h > 0) == is_future) & (summary.date >= start_date)
+        selection = period & (summary.date >= start_date)
         part = summary.loc[selection]
         ax.plot(
             part.date,
             trajectories[:, selection.to_numpy()].T / CASES_PER_THOUSAND,
             linewidth=0.7,
             color=color,
-            alpha=0.23,
+            alpha=0.36,
         )
         ax.fill_between(
             part.date,
             part.y05 / CASES_PER_THOUSAND,
             part.y95 / CASES_PER_THOUSAND,
             color=color,
-            alpha=0.18,
+            alpha=0.13,
         )
         ax.plot(
             part.date,
@@ -108,7 +110,7 @@ def plot_registration_panel(
         summary.date[valid],
         observed[valid] / CASES_PER_THOUSAND,
         color="#263238",
-        s=9,
+        s=10,
         label="Факт",
         zorder=3,
     )
@@ -147,14 +149,17 @@ def plot_case_forecast(country: str, summary: DataFrame, cases: IntArray) -> Non
     country : str
         Код страны.
     summary : pandas.DataFrame
-        Календарь, факты, горизонт и квантили регистраций.
+        Календарь, факты и квантили регистраций.
     cases : ndarray of int
         Совместные траектории регистраций за обучение и прогноз.
     """
     title = COUNTRY_NAMES[country]
     observed = summary["actual"].to_numpy(dtype=int)
-    trajectories = cases[:PLOT_TRAJECTORIES]
-    fig, axes = plt.subplots(2, 1, figsize=(7.7, 5.0), layout="constrained")
+    # Одинаковые траектории на обеих панелях и по обе стороны от границы.
+    rng = np.random.default_rng(RANDOM_SEED)
+    indices = rng.choice(len(cases), size=PLOT_TRAJECTORIES, replace=False)
+    trajectories = cases[indices]
+    fig, axes = plt.subplots(1, 2, figsize=(10.6, 3.3), layout="constrained")
     start_date = summary["date"].iloc[0]
     assert isinstance(start_date, pd.Timestamp)
     plot_registration_panel(
@@ -163,11 +168,12 @@ def plot_case_forecast(country: str, summary: DataFrame, cases: IntArray) -> Non
         observed,
         trajectories,
         start_date,
-        title,
+        f"{title} · весь период",
         DATE_FORMAT,
     )
-    axes[0].legend(loc="upper left", fontsize=8)
-    zoom_start = TRAIN_END - pd.Timedelta(days=ZOOM_TRAIN_DAYS)
+    axes[0].xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+    axes[0].legend(loc="upper left", fontsize=8, frameon=False)
+    zoom_start = TRAIN_END - pd.Timedelta(days=ZOOM_TRAIN_DAYS - 1)
     assert isinstance(zoom_start, pd.Timestamp)
     plot_registration_panel(
         axes[1],
@@ -175,13 +181,14 @@ def plot_case_forecast(country: str, summary: DataFrame, cases: IntArray) -> Non
         observed,
         trajectories,
         zoom_start,
-        "Участок вокруг 1 декабря",
+        "Последние 4 недели обучения и прогноз",
         DATE_FORMAT,
     )
+    axes[1].xaxis.set_major_locator(mdates.DayLocator(interval=7))
     display_figure(
         fig,
-        f"{title}. Реплики обучения, декабрьский прогноз и факты. "
-        "Внизу увеличен участок вокруг 1 декабря.",
+        f"{title}. Обучение, декабрьский прогноз и факты. "
+        "Справа увеличен участок вокруг 1 декабря.",
     )
 
 
@@ -209,5 +216,6 @@ def plot_forecast_accuracy(by_horizon: DataFrame) -> None:
         label="Повтор недели",
     )
     ax.set(xlabel="День прогноза", ylabel="MAE, случаев", xticks=by_horizon.index)
+    ax.set_ylim(bottom=0)
     ax.legend()
     display_figure(fig, "MAE по 13 дням прогноза для rt-live и повтора недели.")

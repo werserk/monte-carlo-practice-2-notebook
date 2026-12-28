@@ -982,7 +982,6 @@ dependencies = [
     { name = "pymc" },
     { name = "pytensor" },
     { name = "scipy" },
-    { name = "threadpoolctl" },
 ]
 
 [package.dev-dependencies]
@@ -1003,7 +1002,6 @@ requires-dist = [
     { name = "pymc", specifier = "==6.5.1" },
     { name = "pytensor", specifier = "==3.4.1" },
     { name = "scipy", specifier = "==1.18.1" },
-    { name = "threadpoolctl", specifier = "==3.8.0" },
 ]
 
 [package.metadata.requires-dev]

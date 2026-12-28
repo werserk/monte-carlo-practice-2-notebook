@@ -7,7 +7,12 @@ import numpy as np
 import pytensor.tensor as pt
 from scipy.stats import expon, gamma, nbinom, norm
 
-from src.data import PROJECT_ROOT, load_training_series
+from src.data import (
+    PROJECT_ROOT,
+    FloatArray,
+    load_reporting_delay,
+    load_training_series,
+)
 
 
 @lru_cache(maxsize=1)
@@ -25,9 +30,11 @@ def notebook_code() -> dict[str, Any]:
         "rt-live-priors-code",
         "rt-live-generation-code",
         "rt-live-matrix-code",
+        "rt-live-delay-code",
         "rt-live-observation-code",
         "pymc-model",
         "inference-code",
+        "diagnostics-code",
         "predict-code",
         "simulate-code",
         "mass-code",
@@ -41,10 +48,25 @@ def notebook_code() -> dict[str, Any]:
     return namespace
 
 
+def reference_path(r: FloatArray, seed: float) -> tuple[FloatArray, FloatArray]:
+    """Повторить суточную рекурсию rt-live независимо от матричной реализации."""
+    code = notebook_code()
+    weights = code["compute_generation_weights"]()
+    intensity = np.zeros_like(r)
+    intensity[0] = seed
+    for day in range(1, len(r)):
+        intensity[day] = sum(
+            intensity[day - lag] * r[day - lag] * weight
+            for lag, weight in enumerate(weights[:day], start=1)
+        )
+    delayed = np.convolve(intensity, load_reporting_delay())
+    return intensity, delayed[code["HIDDEN_HISTORY_DAYS"] : len(r)]
+
+
 class TestModel(unittest.TestCase):
     def test_lags(self) -> None:
         code = notebook_code()
-        generation, delay = code["lag_weights"]()
+        generation, delay = code["compute_generation_weights"](), load_reporting_delay()
         for weights in (generation, delay):
             self.assertTrue(np.all(weights >= 0))
             self.assertAlmostEqual(weights.sum(), 1)
@@ -52,7 +74,19 @@ class TestModel(unittest.TestCase):
 
         r = np.ones((2, 43))
         r[1, 30] = 1.8
-        intensity, reported = code["propagate_infections"](r, [1.0, 1.0])
+        paths = [
+            code["solve_intensity"](
+                pt.as_tensor_variable(row), 1.0, generation, len(row)
+            )
+            for row in r
+        ]
+        intensity = np.stack([path.eval() for path in paths])
+        reported = np.stack(
+            [
+                code["compute_delayed_intensity"](path, delay, r.shape[1]).eval()
+                for path in paths
+            ]
+        )
         self.assertAlmostEqual(intensity[0, 1], generation[0])
         self.assertAlmostEqual(intensity[0, 2], generation[1] + generation[0] ** 2)
         self.assertEqual(np.flatnonzero(intensity[1] != intensity[0])[0], 31)
@@ -64,28 +98,25 @@ class TestModel(unittest.TestCase):
     def test_pytensor_against_loop(self) -> None:
         code = notebook_code()
         log_r = np.random.default_rng(9).normal(0, 0.1, 96)
-        generation, delay = code["lag_weights"]()
+        generation, delay = code["compute_generation_weights"](), load_reporting_delay()
+        r = np.exp(log_r)
         intensity = code["solve_intensity"](
-            pt.as_tensor_variable(log_r), 0.03, generation, len(log_r)
+            pt.as_tensor_variable(r), 0.03, generation, len(r)
         )
-        reported = (
-            code["lag_matrix"](delay, len(log_r))[code["HIDDEN_HISTORY_DAYS"] :]
-            @ intensity
-        )
-        expected_intensity, expected_reported = code["propagate_infections"](
-            np.exp(log_r)[None, :], [0.03]
-        )
-        np.testing.assert_allclose(intensity.eval(), expected_intensity[0], rtol=1e-12)
-        np.testing.assert_allclose(reported.eval(), expected_reported[0], rtol=1e-12)
+        reported = code["compute_delayed_intensity"](intensity, delay, len(r))
+        expected_intensity, expected_reported = reference_path(r, 0.03)
+        np.testing.assert_allclose(intensity.eval(), expected_intensity, rtol=1e-12)
+        np.testing.assert_allclose(reported.eval(), expected_reported, rtol=1e-12)
 
     def test_joint_log_density(self) -> None:
         code = notebook_code()
         data = load_training_series("ITA")
         model = code["build_rt_live_model"](data)
-        start, _ = code["initialize_nuts"](data)
-        log_r, alpha, seed = (start[key] for key in ("log_r", "alpha", "seed"))
-        _, reported = code["propagate_infections"](np.exp(log_r)[None, :], [seed])
-        mu = (reported[0] * data.exposure)[data.valid_case_mask]
+        n_days = len(data.dates) + code["HIDDEN_HISTORY_DAYS"]
+        log_r = np.linspace(-0.02, 0.03, n_days)
+        alpha, seed = 5.5, 0.03
+        _, reported = reference_path(np.exp(log_r), seed)
+        mu = (reported * data.exposure)[data.valid_case_mask]
         expected = (
             norm.logpdf(log_r[0])
             + norm.logpdf(np.diff(log_r), scale=code["LOG_R_DAILY_SD"]).sum()

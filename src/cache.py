@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
     from xarray import DataTree
@@ -12,7 +12,7 @@ import numpy as np
 
 from src.data import BoolArray, FloatArray, IntArray
 
-type PosteriorValue = BoolArray | FloatArray | IntArray | int
+type PosteriorValue = BoolArray | FloatArray | IntArray | int | str
 
 
 class PosteriorParameters(TypedDict):
@@ -47,6 +47,7 @@ class PosteriorFit(PosteriorParameters):
     n_steps: FloatArray
     tune: int | IntArray
     rng_seed: int | IntArray
+    nuts_init: NotRequired[str]  # Отсутствует у старых архивов со своей инициализацией
 
 
 def load_posterior(path: Path, countries: Iterable[str]) -> dict[str, PosteriorFit]:
@@ -76,7 +77,11 @@ def load_posterior(path: Path, countries: Iterable[str]) -> dict[str, PosteriorF
             country: cast(
                 PosteriorFit,
                 {
-                    name.removeprefix(f"{country}_"): archive[name]
+                    name.removeprefix(f"{country}_"): (
+                        str(archive[name])
+                        if name == f"{country}_nuts_init"
+                        else archive[name]
+                    )
                     for name in archive.files
                     if name.startswith(f"{country}_")
                 },

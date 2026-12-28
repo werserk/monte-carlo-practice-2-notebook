@@ -1,70 +1,66 @@
-import tempfile
+"""Проверки расчётов задания 6 на двух рядах с известными ошибками."""
+
+import json
 import unittest
-from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
 
-from src.data import FORECAST_DATES, PredictiveTrajectories
-from src.evaluation import evaluate_forecast
-from src.export import export_results
-from src.tables import country_accuracy_table, window_accuracy_table
+from src.data import COUNTRY_NAMES, FORECAST_DATES, PROJECT_ROOT
 
 
 class TestEvaluation(unittest.TestCase):
     def setUp(self) -> None:
-        horizon = np.arange(1, len(FORECAST_DATES) + 1)
-        errors = np.r_[horizon, -2 * horizon]
-        self.scored = pd.DataFrame(
-            {
-                "code": np.repeat(["RUS", "ITA"], len(horizon)),
-                "h": np.tile(horizon, 2),
-                "actual": 100,
-                "error": errors,
-                "absolute_error": np.abs(errors),
-                "weekly_absolute_error": 5,
-                "interval_width": 20,
-                "covered": np.abs(errors) <= 10,
-                "log_mass": -4.5,
-            }
-        )
-        self.scores = evaluate_forecast(self.scored, (3, 7, 13))
-
-    def test_windows_and_pooled_accuracy(self) -> None:
-        overall = country_accuracy_table(self.scores.overall)
-        self.assertEqual(list(overall.index), ["Россия", "Италия", "Все страны"])
-        self.assertEqual(overall.loc["Все страны", "В интервале"], 15)
-        self.assertEqual(overall.loc["Все страны", "MAE rt-live"], 10.5)
-        windows = window_accuracy_table(self.scores.windows)
-        self.assertEqual(list(windows.index), ["1–3", "4–7", "8–13"])
-        np.testing.assert_array_equal(windows["MAE rt-live"], [3.0, 8.2, 15.8])
-        np.testing.assert_array_equal(windows["MAE повтор недели"], [5, 5, 5])
-        np.testing.assert_array_equal(
-            self.scores.by_horizon["mae"], 1.5 * np.arange(1, 14)
-        )
-
-    def test_incomplete_or_repeated_window(self) -> None:
-        for ends in ((), (3, 7, 12), (3, 3, 13)):
-            with self.subTest(ends=ends), self.assertRaises(ValueError):
-                evaluate_forecast(self.scored, ends)
-
-    def test_export_preserves_precision_and_forecast_boundary(self) -> None:
-        cases = np.arange(32).reshape(2, 16)
-        draws: PredictiveTrajectories = {
-            "r": np.asarray(cases / 10, dtype=np.float64),
-            "mu": np.asarray(cases + 0.5, dtype=np.float64),
-            "cases": cases,
+        """Выполняем ячейки с расчётами без вывода таблиц и графиков."""
+        days = np.arange(1, 14)
+        actual = pd.DataFrame(100, index=FORECAST_DATES, columns=["Россия", "Италия"])
+        forecast = actual + np.column_stack((days + 0.5, -2 * days))
+        self.code = {
+            "np": np,
+            "pd": pd,
+            "visualization": Mock(),
+            "display": Mock(),
+            "COUNTRY_NAMES": COUNTRY_NAMES,
+            "FORECAST_DATES": FORECAST_DATES,
+            "training_series": {
+                "RUS": SimpleNamespace(cases=np.arange(100, 108)),
+                "ITA": SimpleNamespace(cases=np.full(8, 95)),
+            },
+            "actual_cases": actual,
+            "forecast_cases": forecast,
         }
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            export_results(
-                root, {"RUS": draws}, pd.DataFrame(), self.scored, self.scores
-            )
-            with np.load(root / "predictions" / "RUS_draws.npz") as saved:
-                np.testing.assert_array_equal(saved["future_r"], draws["r"][:, 3:])
-                np.testing.assert_array_equal(saved["future_mu"], draws["mu"][:, 3:])
-                np.testing.assert_array_equal(saved["cases"], cases)
-            scores = pd.read_csv(root / "metrics" / "scores.csv")
-            self.assertEqual(len(scores), 3 * 4)
-            pooled = scores[(scores.code == "ALL") & (scores.window == "4–7")]
-            self.assertEqual(pooled.mae.item(), 8.25)
+        cells = json.loads((PROJECT_ROOT / "main.ipynb").read_text())["cells"]
+        for cell in cells:
+            if cell["id"] in {"evaluation-errors", "evaluation-windows"}:
+                source = "".join(cell["source"])
+                exec(compile(source, f"main.ipynb:{cell['id']}", "exec"), self.code)
+
+    def test_repeat_last_week(self) -> None:
+        """На восьмой день повтор начинается с первого дня последней недели."""
+        weekly = self.code["weekly_forecast"]
+        self.assertTrue(weekly.index.equals(FORECAST_DATES))
+        expected = [101, 102, 103, 104, 105, 106, 107, 101, 102, 103, 104, 105, 106]
+        np.testing.assert_array_equal(weekly["Россия"], expected)
+        np.testing.assert_array_equal(weekly["Италия"], 95)
+        np.testing.assert_array_equal(
+            self.code["by_horizon"]["weekly_mae"], (np.array(expected) - 100 + 5) / 2
+        )
+
+    def test_daily_and_overall_mae(self) -> None:
+        """Ошибки разных знаков не компенсируются, половины случаев сохраняются."""
+        daily = self.code["by_horizon"]
+        np.testing.assert_array_equal(daily.index, np.arange(1, 14))
+        np.testing.assert_array_equal(daily["mae"], 1.5 * np.arange(1, 14) + 0.25)
+        overall = self.code["overall_mae"]
+        self.assertEqual(overall["rt-live"], 10.75)
+        self.assertAlmostEqual(overall["Повтор недели"], (28 + 21 + 13 * 5) / 26)
+
+    def test_window_boundaries(self) -> None:
+        """Каждый день входит ровно в один период, включая крайние даты."""
+        windows = self.code["window_mae"]
+        self.assertEqual(list(windows), ["Дни 1–4", "Дни 5–9", "Дни 10–13"])
+        np.testing.assert_array_equal(windows.loc["Россия"], [3, 7.5, 12])
+        np.testing.assert_array_equal(windows.loc["Италия"], [5, 14, 23])
+        np.testing.assert_array_equal(windows.loc["Все страны"], [4, 10.75, 17.5])

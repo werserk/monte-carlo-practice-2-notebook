@@ -87,10 +87,14 @@ class TestData(unittest.TestCase):
                     loaded[country]["alpha"], fits[country]["alpha"]
                 )
 
+            self.assertNotIn("nuts_init", loaded["RUS"])
             fits["RUS"]["alpha"] += 3
+            fits["RUS"]["nuts_init"] = "auto"
             save_posterior(path, fits)
+            loaded = load_posterior(path, COUNTRY_NAMES)
             np.testing.assert_array_equal(
-                load_posterior(path, COUNTRY_NAMES)["RUS"]["alpha"],
+                loaded["RUS"]["alpha"],
                 fits["RUS"]["alpha"],
             )
+            self.assertEqual(loaded["RUS"].get("nuts_init"), "auto")
             self.assertEqual(list(path.parent.iterdir()), [path])
